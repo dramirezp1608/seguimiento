@@ -1,0 +1,1556 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Seguimiento de Hábitos</title>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+<style>
+:root{
+  --bg:#f6f7fb;--card:#fff;--text:#111827;--muted:#6b7280;
+  --border:#e5e7eb;--header:#f3f4f6;
+  --red:#ef4444;--green:#22c55e;
+  --radius:14px;--shadow:0 10px 20px rgba(0,0,0,.06);
+  --cellSize:30px;--habitColWidth:320px;
+  --blue:#3b82f6; --amber:#f59e0b;
+}
+[data-theme="dark"]{
+  --bg:#0b1220;--card:#0f172a;--text:#e5e7eb;
+  --muted:#9ca3af;--border:#23304a;--header:#111c33;
+}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;font-family:system-ui;background:var(--bg);color:var(--text)}
+.container{max-width:1200px;margin:auto;display:grid;gap:14px}
+
+.topbar{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:var(--radius);box-shadow:var(--shadow);
+  padding:14px;display:flex;flex-wrap:wrap;gap:12px;
+  justify-content:space-between;align-items:center
+}
+.title h2{margin:0}
+.title small{color:var(--muted)}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{
+  cursor:pointer;border:1px solid var(--border);
+  background:var(--card);color:var(--text);
+  padding:8px 12px;border-radius:10px
+}
+button.primary{
+  border-color: transparent;
+  background: var(--blue);
+  color: white;
+  font-weight: 900;
+}
+button.danger{
+  border-color: transparent;
+  background: var(--red);
+  color: white;
+  font-weight: 900;
+}
+button:disabled{opacity:.6; cursor:not-allowed;}
+.toggle{display:flex;gap:6px;align-items:center}
+.toggle input{transform:scale(1.15)}
+
+.card{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:var(--radius);box-shadow:var(--shadow);
+  padding:14px
+}
+
+/* Selector usuario */
+.userBox{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+select{
+  border:1px solid var(--border);
+  background:var(--card);
+  color:var(--text);
+  padding:8px 10px;
+  border-radius:10px;
+  min-width:260px;
+}
+
+/* ===== Stats ===== */
+.statsTop{
+  display:grid;gap:10px;
+  grid-template-columns:repeat(2,1fr);
+  margin-bottom:12px
+}
+@media(min-width:980px){
+  .statsTop{grid-template-columns:repeat(5,1fr)}
+}
+.pctCard{
+  border:1px solid var(--border);
+  border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px
+}
+.pctCard .row{display:flex;justify-content:space-between;font-size:12px}
+.pctCard .name{font-weight:900;color:var(--muted)}
+.pctCard .pct{font-weight:900}
+.bar{height:8px;background:var(--header);border-radius:999px;overflow:hidden}
+.bar div{height:100%;background:var(--green)}
+.globalBadge{
+  grid-column:1/-1;border:1px dashed var(--border);
+  border-radius:12px;padding:10px;
+  display:flex;justify-content:space-between;font-weight:900
+}
+
+/* ===== Table principal tracking ===== */
+.tableWrap{overflow:auto;border:1px solid var(--border);border-radius:14px; -webkit-overflow-scrolling:touch;}
+table{border-collapse:collapse;width:100%;table-layout:fixed}
+thead th{
+  background:var(--header);position:sticky;top:0;z-index:3;
+  font-size:12px;font-weight:900;color:var(--muted)
+}
+th,td{border:1px solid var(--border);padding:0;text-align:center}
+th.habitHead,td.activity{width:var(--habitColWidth);min-width:var(--habitColWidth)}
+td.activity{
+  text-align:left;padding:0 10px;font-weight:900;
+  position:sticky;left:0;background:var(--card);z-index:2;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+th.dayHead,td.cell{width:var(--cellSize);min-width:var(--cellSize);height:var(--cellSize)}
+td.cell{cursor:pointer}
+td.cell.red{background:var(--red)}
+td.cell.green{background:var(--green)}
+
+/* Pendiente / guardando / error */
+td.cell.dirty{outline:2px solid var(--amber);outline-offset:-2px}
+td.cell.saving{outline:2px solid var(--blue);outline-offset:-2px}
+td.cell.err{outline:2px solid var(--red);outline-offset:-2px}
+
+.hint{color:var(--muted);font-size:12px;margin-top:8px}
+.statusLine{color:var(--muted);font-size:12px;margin-top:6px}
+.pill{
+  display:inline-block;padding:2px 8px;border-radius:999px;
+  border:1px solid var(--border);background:var(--header);font-weight:800
+}
+
+/* ===== Modal ===== */
+.backdrop{
+  position:fixed; inset:0; background:rgba(0,0,0,.5);
+  display:none; align-items:center; justify-content:center; padding:16px;
+  z-index:999;
+}
+.modal{
+  width:min(980px, 96vw);
+  background:var(--card); border:1px solid var(--border);
+  border-radius:16px; box-shadow:var(--shadow);
+  padding:14px;
+  max-height: calc(100dvh - 32px);
+  overflow:auto;
+  -webkit-overflow-scrolling:touch;
+}
+.modalHead{display:flex; justify-content:space-between; align-items:center; gap:12px}
+.modalHead h3{margin:0}
+.modalBody{margin-top:12px}
+.formGrid{
+  display:grid; gap:10px;
+  grid-template-columns: 1fr;
+}
+@media(min-width:640px){
+  .formGrid{ grid-template-columns: 1fr 1fr; }
+}
+.field label{display:block;font-size:12px;color:var(--muted);font-weight:800;margin-bottom:6px}
+.field input{
+  width:100%;
+  border:1px solid var(--border);
+  background:var(--card); color:var(--text);
+  padding:10px 10px;
+  border-radius:10px;
+}
+.modalFoot{
+  margin-top:12px;
+  display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;
+}
+.helper{color:var(--muted);font-size:12px;margin-top:10px}
+.errorText{color:var(--red);font-weight:800;font-size:12px;margin-top:10px;display:none}
+.successText{color:var(--green);font-weight:800;font-size:12px;margin-top:10px;display:none}
+
+/* ===== Habits manager (new UX) ===== */
+.habitsBox{
+  margin-top:14px;
+  border-top:1px dashed var(--border);
+  padding-top:14px
+}
+.habitsTop{
+  display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;
+}
+.habitsTop h4{margin:0}
+.habitsHint{color:var(--muted);font-size:12px;margin-top:6px}
+.habitToolbar{
+  display:flex; gap:8px; align-items:center; flex-wrap:wrap;
+}
+.habitsTableWrap{
+  margin-top:10px;
+  border:1px solid var(--border);
+  border-radius:12px;
+  overflow:auto;
+  -webkit-overflow-scrolling:touch;
+}
+.habitsTable{
+  width:100%;
+  border-collapse:collapse;
+  table-layout:fixed;
+}
+.habitsTable th,.habitsTable td{
+  border:1px solid var(--border);
+  padding:8px;
+  font-size:13px;
+}
+.habitsTable th{
+  background:var(--header);
+  color:var(--muted);
+  font-weight:900;
+}
+.habitsTable td{
+  vertical-align:middle;
+}
+.habitsTable td input[type="text"],
+.habitsTable td input[type="number"]{
+  width:100%;
+  border:1px solid var(--border);
+  background:var(--card);
+  color:var(--text);
+  padding:8px 10px;
+  border-radius:10px;
+}
+.colSelect{width:70px;text-align:center}
+.colHandle{width:56px;text-align:center}
+.colPos{width:110px;text-align:center}
+.handle{
+  cursor:grab;
+  user-select:none;
+  font-weight:900;
+  padding:4px 8px;
+  border-radius:10px;
+  border:1px solid var(--border);
+  background:var(--header);
+  display:inline-block;
+}
+.rowMeta{
+  display:flex; gap:8px; justify-content:flex-end; align-items:center; flex-wrap:wrap;
+}
+.badge{
+  display:inline-block;
+  padding:2px 8px;
+  border-radius:999px;
+  border:1px solid var(--border);
+  background:var(--header);
+  font-weight:900;
+  font-size:12px;
+}
+.badge.dirty{border-color:var(--amber)}
+.badge.saving{border-color:var(--blue)}
+.badge.err{border-color:var(--red)}
+tr.selectedRow td{outline:2px solid var(--blue); outline-offset:-2px}
+tr.dragOver td{outline:2px dashed var(--blue); outline-offset:-2px}
+.circleCheck{
+  width:18px;height:18px;
+  appearance:none;
+  border-radius:50%;
+  border:2px solid var(--border);
+  background:transparent;
+  cursor:pointer;
+  display:inline-grid;
+  place-items:center;
+}
+.circleCheck:checked{ border-color:var(--blue); }
+.circleCheck:checked::after{
+  content:"";
+  width:8px;height:8px;
+  border-radius:50%;
+  background:var(--blue);
+}
+.smallMuted{color:var(--muted);font-size:12px}
+
+/* ===========================
+   RESPONSIVE (MÓVIL VERTICAL)
+   =========================== */
+@media (max-width: 640px){
+  body{padding:10px}
+  .card,.topbar{padding:12px}
+  :root{ --cellSize:26px; --habitColWidth:220px; }
+
+  /* Topbar: se apila */
+  .topbar{flex-direction:column; align-items:stretch; gap:10px}
+  .title h2{font-size:18px; line-height:1.2}
+  .statusLine{margin-top:8px}
+
+  /* User box: select y botones a ancho completo */
+  .userBox{width:100%}
+  select{min-width:0; width:100%}
+
+  /* Actions: layout tipo grid para pantalla angosta */
+  .actions{
+    width:100%;
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:8px;
+    align-items:stretch;
+  }
+  .actions button{width:100%}
+  .toggle{grid-column:1/-1; justify-content:flex-start}
+  #reloadBtn{grid-column:1/-1}
+  #saveBtn{grid-column:1/-1}
+
+  /* Stats: 1 columna si es muy angosto */
+  .statsTop{grid-template-columns:1fr}
+
+  /* Tabla tracking: deja scroll horizontal, mejora tacto */
+  .tableWrap{
+    border-radius:12px;
+    overscroll-behavior:contain;
+  }
+  thead th{font-size:11px}
+  td.activity{padding:0 8px}
+
+  /* Modal: más usable en móvil */
+  .backdrop{padding:10px}
+  .modal{
+    width:100%;
+    max-height: calc(100dvh - 20px);
+    padding:12px;
+    border-radius:14px;
+  }
+  .modalHead h3{font-size:16px}
+  .modalFoot{justify-content:stretch}
+  .modalFoot button{flex:1 1 auto}
+
+  /* Inputs: evita “zoom” en iOS */
+  input, select, button{font-size:16px}
+
+  /* Habits toolbar: botones en 2 columnas + badge abajo */
+  .habitToolbar{
+    width:100%;
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:8px;
+  }
+  .habitToolbar button{width:100%}
+  #habitsDirtyBadge{grid-column:1/-1; justify-self:flex-start}
+
+  /* Habits table: permite scroll si no cabe */
+  .habitsTableWrap{overscroll-behavior:contain}
+  .habitsTable{min-width:620px} /* mantiene columnas legibles; el wrap hace scroll */
+}
+
+@media (max-width: 420px){
+  :root{ --cellSize:24px; --habitColWidth:200px; }
+  .title h2{font-size:17px}
+  button{padding:8px 10px}
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+  <div class="topbar">
+    <div class="title">
+      <h2>Seguimiento Diario de Hábitos</h2>
+      <small id="subtitle"></small>
+
+      <div class="userBox">
+        <span class="pill">👤 Usuario</span>
+        <select id="userSelect" disabled>
+          <option value="">Cargando usuarios...</option>
+        </select>
+
+        <button id="createUserBtn" title="Crear usuario">+ Usuario</button>
+        <button id="editUserBtn" title="Editar usuario seleccionado">Editar</button>
+      </div>
+
+      <div class="statusLine" id="statusLine"></div>
+    </div>
+
+    <div class="actions">
+      <button id="prevMonthBtn" title="Mes anterior">⟵</button>
+      <button id="nextMonthBtn" title="Mes siguiente">⟶</button>
+
+      <label class="toggle"><input id="themeToggle" type="checkbox"> Dark</label>
+      <button id="reloadBtn">Recargar</button>
+      <button id="saveBtn" class="primary" disabled>Guardar (0)</button>
+      <button id="exportBtn">Exportar Excel</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="statsTop" id="statsTop"></div>
+    <div class="tableWrap">
+      <table id="habitTable"></table>
+    </div>
+    <div class="hint">Click: rojo → verde → vacío. Luego presiona <b>Guardar</b>.</div>
+  </div>
+
+</div>
+
+<!-- Modal Usuario -->
+<div class="backdrop" id="userModalBackdrop" role="dialog" aria-modal="true">
+  <div class="modal">
+    <div class="modalHead">
+      <h3 id="userModalTitle">Usuario</h3>
+      <button id="closeUserModalBtn">Cerrar</button>
+    </div>
+
+    <div class="modalBody">
+      <div class="formGrid">
+        <div class="field">
+          <label for="userNameInput">Nombre</label>
+          <input id="userNameInput" type="text" placeholder="Ej: Diego" maxlength="120">
+        </div>
+        <div class="field">
+          <label for="userEmailInput">Email</label>
+          <input id="userEmailInput" type="email" placeholder="diego@x.com" maxlength="200">
+        </div>
+      </div>
+
+      <div class="helper">Crea o actualiza un usuario. Debajo puedes gestionar los hábitos del usuario.</div>
+      <div class="errorText" id="userModalError"></div>
+      <div class="successText" id="userModalSuccess"></div>
+
+      <div class="modalFoot">
+        <button id="userModalCancelBtn">Cancelar</button>
+        <button id="userModalSaveBtn" class="primary">Guardar usuario</button>
+      </div>
+
+      <!-- Gestión de hábitos -->
+      <div class="habitsBox" id="habitsBox" style="display:none;">
+        <div class="habitsTop">
+          <div>
+            <h4>Hábitos del usuario</h4>
+            <div class="habitsHint">
+              Selecciona un hábito (círculo), luego usa los botones. Arrastra con ↕ para reordenar (actualiza position).
+            </div>
+          </div>
+
+          <div class="habitToolbar">
+            <button id="addHabitBtn">+ Hábito</button>
+            <button id="saveHabitBtn" class="primary" disabled>Guardar</button>
+            <button id="deleteHabitBtn" class="danger" disabled>Eliminar</button>
+            <span class="badge" id="habitsDirtyBadge" style="display:none;">Cambios pendientes</span>
+          </div>
+        </div>
+
+        <div class="habitsTableWrap">
+          <table class="habitsTable">
+            <thead>
+              <tr>
+                <th class="colSelect">Sel</th>
+                <th class="colHandle">↕</th>
+                <th>Nombre</th>
+                <th class="colPos">Posición</th>
+                <th style="width:220px;text-align:right">Estado</th>
+              </tr>
+            </thead>
+            <tbody id="habitsTbody"></tbody>
+          </table>
+        </div>
+
+        <div class="smallMuted" style="margin-top:8px">
+          Guardar persiste en paralelo (con límite). Si reordenas, se recalculan posiciones y se marcan como pendientes.
+        </div>
+      </div>
+
+      <div class="habitsBox" id="habitsBoxDisabled" style="display:none;">
+        <h4 style="margin:0">Hábitos del usuario</h4>
+        <div class="habitsHint" style="margin-top:6px">Primero crea el usuario y luego podrás agregar hábitos.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================== ENDPOINTS ================== */
+const USERS_LIST_ENDPOINT =
+"https://86d32d4a3addec7993a4804a4ce4c7.18.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/bee5b9363e4740188b6b5616704de6c6/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=X6jD14PyEuzx3SIY_aQjPeItzZkQhonV16BuT99zdtU";
+
+const USER_UPSERT_ENDPOINT =
+"https://86d32d4a3addec7993a4804a4ce4c7.18.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/dff324dae88a4c85abd3a9f6bc9f514b/triggers/manual/paths/invoke?api-version=1";
+
+const HABITS_ENDPOINT =
+"https://86d32d4a3addec7993a4804a4ce4c7.18.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/9544c74bc44d4ef6afe32adb501120a6/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=hSkpGGj509hkP8LbHv4-3Kok1BC3DrFipcAghz7fm4A";
+
+const HABIT_UPSERT_ENDPOINT =
+"https://86d32d4a3addec7993a4804a4ce4c7.18.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/7ed7c92a7e5f44e6acc6fa04183fdd34/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=cpTQpYKldFhlQR30jCoOztMjUw3thWYpJ5fbvaCIVac";
+
+const TRACKING_ENDPOINT =
+"https://86d32d4a3addec7993a4804a4ce4c7.18.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/6431afc3cad34606a5d86a11c36510ea/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=-11wIorW2l5c_1LCikJZ6ikPuQ8Ne6BfWjO1IwU2M1Y";
+
+const TRACKING_QUERY_ENDPOINT =
+"https://86d32d4a3addec7993a4804a4ce4c7.18.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/1fc6f0fd27294d058d06d115d7965b60/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=H1-qbIGNoOhDggnmQraEALoaIuD4QtGEhdn4ClEIXPo";
+
+/* Concurrencia para guardado */
+const MAX_PARALLEL_REQUESTS = 15;
+const MAX_PARALLEL_HABITS = 8;
+
+/* ================== USUARIO SELECCIONADO ================== */
+let ID_USUARIO = null;
+
+/* ================== MES (NAVEGACIÓN) ================== */
+const today = new Date();
+let viewYear = today.getFullYear();
+let viewMonth = today.getMonth(); // 0..11
+
+function daysIn(year, month0){ return new Date(year, month0 + 1, 0).getDate(); }
+function pad2(n){ return String(n).padStart(2,"0"); }
+function monthLabel(year, month0){
+  const dt = new Date(year, month0, 1);
+  const name = dt.toLocaleString("es-CO",{month:"long"}).toUpperCase();
+  return `Mes ${name} ${year}`;
+}
+function currentRange(){
+  const dim = daysIn(viewYear, viewMonth);
+  const fechaInicio = `${viewYear}-${pad2(viewMonth+1)}-01`;
+  const fechaFin = `${viewYear}-${pad2(viewMonth+1)}-${pad2(dim)}`;
+  return { dim, fechaInicio, fechaFin };
+}
+function isoDate(day){ return `${viewYear}-${pad2(viewMonth+1)}-${pad2(day)}`; }
+function updateSubtitle(){
+  const { dim } = currentRange();
+  document.getElementById("subtitle").textContent =
+    `${monthLabel(viewYear, viewMonth)} · Días: 1–${dim}`;
+}
+
+/* ================== STATE ================== */
+let users = [];
+let habits = [];
+let data = {};
+const pendingChanges = new Map();
+const cellEls = new Map();
+
+/* ================== UI ================== */
+const statusLineEl = document.getElementById("statusLine");
+const saveBtn = document.getElementById("saveBtn");
+const reloadBtn = document.getElementById("reloadBtn");
+const prevMonthBtn = document.getElementById("prevMonthBtn");
+const nextMonthBtn = document.getElementById("nextMonthBtn");
+const userSelect = document.getElementById("userSelect");
+const editUserBtn = document.getElementById("editUserBtn");
+const createUserBtn = document.getElementById("createUserBtn");
+const exportBtn = document.getElementById("exportBtn");
+
+/* Modal refs */
+const userModalBackdrop = document.getElementById("userModalBackdrop");
+const closeUserModalBtn = document.getElementById("closeUserModalBtn");
+const userModalCancelBtn = document.getElementById("userModalCancelBtn");
+const userModalSaveBtn = document.getElementById("userModalSaveBtn");
+const userModalTitle = document.getElementById("userModalTitle");
+const userNameInput = document.getElementById("userNameInput");
+const userEmailInput = document.getElementById("userEmailInput");
+const userModalError = document.getElementById("userModalError");
+const userModalSuccess = document.getElementById("userModalSuccess");
+
+/* Habits modal refs */
+const habitsBox = document.getElementById("habitsBox");
+const habitsBoxDisabled = document.getElementById("habitsBoxDisabled");
+const habitsTbody = document.getElementById("habitsTbody");
+const addHabitBtn = document.getElementById("addHabitBtn");
+const saveHabitBtn = document.getElementById("saveHabitBtn");
+const deleteHabitBtn = document.getElementById("deleteHabitBtn");
+const habitsDirtyBadge = document.getElementById("habitsDirtyBadge");
+
+/* ================== THEME ================== */
+const themeToggle = document.getElementById("themeToggle");
+themeToggle.checked = localStorage.theme === "dark";
+document.documentElement.dataset.theme = localStorage.theme || "light";
+themeToggle.onchange = () => {
+  document.documentElement.dataset.theme = themeToggle.checked ? "dark" : "light";
+  localStorage.theme = document.documentElement.dataset.theme;
+};
+
+/* ================== HELPERS ================== */
+function setStatus(msg, icon="ℹ️"){ statusLineEl.innerHTML = `<span class="pill">${icon} ${msg}</span>`; }
+function keyFor(habitId, day){ return `${habitId}::${day}`; }
+function escapeHtml(str){
+  return String(str)
+    .replaceAll("&","&amp;")
+    .replaceAll("<","&lt;")
+    .replaceAll(">","&gt;")
+    .replaceAll('"',"&quot;")
+    .replaceAll("'","&#039;");
+}
+function ensureData(){ habits.forEach(h => { if(!data[h.id]) data[h.id] = {}; }); }
+function updateSaveButton(){
+  const n = pendingChanges.size;
+  saveBtn.disabled = (n === 0);
+  saveBtn.textContent = `Guardar (${n})`;
+}
+function disableMainUI(disabled){
+  userSelect.disabled = disabled;
+  prevMonthBtn.disabled = disabled;
+  nextMonthBtn.disabled = disabled;
+  reloadBtn.disabled = disabled;
+  exportBtn.disabled = disabled;
+  editUserBtn.disabled = disabled || !ID_USUARIO;
+  createUserBtn.disabled = disabled;
+  if(disabled) saveBtn.disabled = true;
+  else updateSaveButton();
+}
+
+/* ================== WORKER POOL ================== */
+async function runWithConcurrency(taskFns, limit){
+  const results = [];
+  let i = 0;
+  async function worker(){
+    while(true){
+      const myIndex = i++;
+      if(myIndex >= taskFns.length) break;
+      try{ results[myIndex] = await taskFns[myIndex](); }
+      catch(e){ results[myIndex] = e; }
+    }
+  }
+  const workers = Array.from({ length: Math.min(limit, taskFns.length) }, () => worker());
+  await Promise.all(workers);
+  return results;
+}
+
+/* ================== USERS API ================== */
+async function loadUsers(){
+  setStatus("Cargando usuarios…","⏳");
+  userSelect.disabled = true;
+  userSelect.innerHTML = `<option value="">Cargando usuarios...</option>`;
+
+  const res = await fetch(USERS_LIST_ENDPOINT, { method:"GET" });
+  if(!res.ok){
+    const txt = await res.text().catch(()=> "");
+    throw new Error(`Users list ${res.status}: ${txt}`);
+  }
+
+  const json = await res.json();
+  if(!json || json.success !== true || !Array.isArray(json.items)){
+    throw new Error("Respuesta de usuarios inválida");
+  }
+
+  users = json.items
+    .filter(u => u && u.idUsuario && u.name)
+    .sort((a,b)=> String(a.name).localeCompare(String(b.name)));
+
+  userSelect.innerHTML = `<option value="">Selecciona un usuario...</option>` +
+    users.map(u => {
+      const label = u.email ? `${u.name} (${u.email})` : u.name;
+      return `<option value="${u.idUsuario}">${escapeHtml(label)}</option>`;
+    }).join("");
+
+  if(!ID_USUARIO && users.length) ID_USUARIO = users[0].idUsuario;
+  if(ID_USUARIO && !users.some(u => u.idUsuario === ID_USUARIO) && users.length){
+    ID_USUARIO = users[0].idUsuario;
+  }
+
+  userSelect.value = ID_USUARIO || "";
+  userSelect.disabled = false;
+  editUserBtn.disabled = !ID_USUARIO;
+
+  setStatus("Usuarios cargados.","✅");
+}
+
+async function upsertUser(payload){
+  const res = await fetch(USER_UPSERT_ENDPOINT,{
+    method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify(payload)
+  });
+
+  if(!res.ok){
+    const txt = await res.text().catch(()=> "");
+    throw new Error(`User upsert ${res.status}: ${txt}`);
+  }
+
+  const json = await res.json();
+  if(!json || json.success !== true || !json.idUsuario){
+    throw new Error(`Respuesta inválida: ${JSON.stringify(json)}`);
+  }
+  return json;
+}
+
+/* ================== HABITS API ================== */
+async function loadHabits(){
+  setStatus("Cargando hábitos…","⏳");
+  const res = await fetch(HABITS_ENDPOINT,{
+    method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({ idUsuario: ID_USUARIO })
+  });
+  if(!res.ok) throw new Error(`Hábitos: ${res.status}`);
+  const json = await res.json();
+
+  habits = (Array.isArray(json)? json : [])
+    .filter(x => x && x.id && x.name)
+    .sort((a,b)=>(a.position??999)-(b.position??999));
+
+  data = {};
+  ensureData();
+}
+
+async function upsertHabit(payload){
+  const res = await fetch(HABIT_UPSERT_ENDPOINT,{
+    method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify(payload)
+  });
+
+  if(!res.ok){
+    const txt = await res.text().catch(()=> "");
+    throw new Error(`Habit upsert ${res.status}: ${txt}`);
+  }
+
+  const json = await res.json();
+  if(!json || json.success !== true || !json.habitId){
+    throw new Error(`Respuesta inválida: ${JSON.stringify(json)}`);
+  }
+  return json;
+}
+
+/* ================== TRACKING ================== */
+async function loadTrackingMonth(){
+  const { dim, fechaInicio, fechaFin } = currentRange();
+  setStatus(`Cargando seguimiento (${fechaInicio} → ${fechaFin})…`,"⏳");
+
+  const res = await fetch(TRACKING_QUERY_ENDPOINT,{
+    method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({
+      idUsuario: ID_USUARIO,
+      fechaInicio,
+      fechaFin
+    })
+  });
+
+  if(!res.ok){
+    const txt = await res.text().catch(()=> "");
+    throw new Error(`Tracking query ${res.status}: ${txt}`);
+  }
+
+  const json = await res.json();
+  if(!json || json.success !== true || !Array.isArray(json.items)){
+    throw new Error("Respuesta de tracking inválida");
+  }
+
+  for(const it of json.items){
+    if(!it || !it.habitId || !it.date) continue;
+    const day = parseInt(String(it.date).slice(8,10), 10);
+    if(Number.isNaN(day) || day < 1 || day > dim) continue;
+
+    const st = (it.status === "red" || it.status === "green") ? it.status : null;
+    if(!st) continue;
+
+    if(!data[it.habitId]) data[it.habitId] = {};
+    data[it.habitId][day] = {
+      status: st,
+      idTrackHabit: it.idTrackHabit ?? null
+    };
+  }
+
+  setStatus("Seguimiento cargado.","✅");
+}
+
+async function sendTrackingChange(change){
+  const payload = {
+    habitId: change.habitId,
+    date: change.date,
+    idTrackHabit: change.idTrackHabit ?? null,
+    status: (change.status === null ? "null" : change.status)
+  };
+
+  const res = await fetch(TRACKING_ENDPOINT,{
+    method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify(payload)
+  });
+
+  if(!res.ok){
+    const txt = await res.text().catch(()=> "");
+    throw new Error(`Tracking save ${res.status}: ${txt}`);
+  }
+
+  const json = await res.json();
+  if(!json || json.success !== true){
+    throw new Error(`Respuesta inválida: ${JSON.stringify(json)}`);
+  }
+  return json;
+}
+
+/* ================== TABLE PRINCIPAL ================== */
+function buildTable(){
+  const { dim } = currentRange();
+  const t = document.getElementById("habitTable");
+  t.innerHTML = "";
+
+  const headRow = document.createElement("tr");
+  headRow.innerHTML =
+    `<th class="habitHead">Actividad</th>` +
+    Array.from({length:dim},(_,i)=>`<th class="dayHead">${i+1}</th>`).join("");
+
+  t.innerHTML = `<thead>${headRow.outerHTML}</thead><tbody></tbody>`;
+  const tbody = t.querySelector("tbody");
+
+  cellEls.clear();
+
+  habits.forEach(h=>{
+    const tr = document.createElement("tr");
+
+    const tdName = document.createElement("td");
+    tdName.className = "activity";
+    tdName.title = h.name;
+    tdName.textContent = h.name;
+    tr.appendChild(tdName);
+
+    for(let d=1; d<=dim; d++){
+      const td = document.createElement("td");
+      td.className = "cell";
+
+      const st = data[h.id]?.[d]?.status;
+      if(st === "red" || st === "green") td.classList.add(st);
+
+      const k = keyFor(h.id, d);
+      cellEls.set(k, td);
+
+      td.addEventListener("click", () => toggleLocal(h.id, d));
+      tr.appendChild(td);
+    }
+
+    tbody.appendChild(tr);
+  });
+}
+
+/* ================== TOGGLE LOCAL ================== */
+function nextStatus(cur){
+  if(!cur) return "red";
+  if(cur === "red") return "green";
+  return null;
+}
+
+function toggleLocal(habitId, day){
+  const prev = data[habitId]?.[day] || { status: null, idTrackHabit: null };
+  const next = nextStatus(prev.status);
+
+  if(!data[habitId]) data[habitId] = {};
+  data[habitId][day] = { status: next, idTrackHabit: prev.idTrackHabit ?? null };
+
+  const k = keyFor(habitId, day);
+  const cell = cellEls.get(k);
+
+  if(cell){
+    cell.classList.remove("red","green","err");
+    if(next === "red" || next === "green") cell.classList.add(next);
+    cell.classList.add("dirty");
+  }
+
+  if(next === null && !prev.idTrackHabit){
+    pendingChanges.delete(k);
+    if(cell) cell.classList.remove("dirty");
+    updateSaveButton();
+    renderStats();
+    return;
+  }
+
+  pendingChanges.set(k,{
+    habitId, day,
+    date: isoDate(day),
+    status: next,
+    idTrackHabit: prev.idTrackHabit ?? null
+  });
+
+  updateSaveButton();
+  renderStats();
+}
+
+/* ================== GUARDAR TRACKING EN PARALELO ================== */
+async function saveAllChanges(){
+  if(pendingChanges.size === 0) return;
+
+  saveBtn.disabled = true;
+  reloadBtn.disabled = true;
+  prevMonthBtn.disabled = true;
+  nextMonthBtn.disabled = true;
+  userSelect.disabled = true;
+  editUserBtn.disabled = true;
+  createUserBtn.disabled = true;
+
+  const entries = Array.from(pendingChanges.entries());
+  const total = entries.length;
+
+  setStatus(`Guardando ${total} cambio(s)…`,"⏳");
+
+  let ok = 0, fail = 0;
+
+  const tasks = entries.map(([k, change]) => async () => {
+    const cell = cellEls.get(k);
+
+    if(change.status === null && !change.idTrackHabit){
+      pendingChanges.delete(k);
+      if(cell) cell.classList.remove("dirty","err","saving");
+      updateSaveButton();
+      return true;
+    }
+
+    if(cell){
+      cell.classList.remove("err");
+      cell.classList.add("saving");
+    }
+
+    try{
+      const resp = await sendTrackingChange(change);
+      const respStatus = resp?.status;
+
+      if(respStatus === "Deleted"){
+        if(data[change.habitId]) delete data[change.habitId][change.day];
+        if(cell) cell.classList.remove("red","green");
+      }else if(respStatus === "red" || respStatus === "green"){
+        const newId = resp.idTrackHabit ?? change.idTrackHabit ?? null;
+        if(!data[change.habitId]) data[change.habitId] = {};
+        data[change.habitId][change.day] = { status: respStatus, idTrackHabit: newId };
+        if(cell){
+          cell.classList.remove("red","green");
+          cell.classList.add(respStatus);
+        }
+      }else{
+        throw new Error(`Status inesperado: ${JSON.stringify(resp)}`);
+      }
+
+      pendingChanges.delete(k);
+      if(cell) cell.classList.remove("dirty");
+
+      ok++;
+      return true;
+    }catch(err){
+      fail++;
+      console.error("Error guardando", change, err);
+      if(cell) cell.classList.add("err");
+      return false;
+    }finally{
+      if(cell) cell.classList.remove("saving");
+      updateSaveButton();
+    }
+  });
+
+  await runWithConcurrency(tasks, MAX_PARALLEL_REQUESTS);
+
+  renderStats();
+
+  setStatus(
+    fail === 0 ? `Guardado OK. Cambios: ${ok}` : `Guardado parcial. OK: ${ok} · Fallidos: ${fail} (quedaron pendientes)`,
+    fail === 0 ? "✅" : "⚠️"
+  );
+
+  userSelect.disabled = false;
+  reloadBtn.disabled = false;
+  prevMonthBtn.disabled = false;
+  nextMonthBtn.disabled = false;
+  editUserBtn.disabled = !ID_USUARIO;
+  createUserBtn.disabled = false;
+  updateSaveButton();
+}
+
+/* ================== STATS ================== */
+function renderStats(){
+  const { dim } = currentRange();
+  const wrap = document.getElementById("statsTop");
+  wrap.innerHTML = "";
+  let total = 0;
+
+  habits.forEach(h=>{
+    let g=0, m=0;
+    for(let d=1; d<=dim; d++){
+      const s = data[h.id]?.[d]?.status;
+      if(s === "green"){ g++; m++; }
+      else if(s === "red"){ m++; }
+    }
+    const pct = m ? Math.round((g/m)*100) : 0;
+    total += pct;
+
+    const card = document.createElement("div");
+    card.className = "pctCard";
+    card.innerHTML = `
+      <div class="row"><span class="name">${escapeHtml(h.name)}</span><span class="pct">${pct}%</span></div>
+      <div class="bar"><div style="width:${pct}%"></div></div>
+    `;
+    wrap.appendChild(card);
+  });
+
+  const global = habits.length ? Math.round(total / habits.length) : 0;
+  wrap.insertAdjacentHTML("afterbegin",
+    `<div class="globalBadge"><span>Cumplimiento global</span><span>${global}%</span></div>`
+  );
+}
+
+/* ================== EXPORT ================== */
+exportBtn.addEventListener("click", ()=>{
+  const { dim } = currentRange();
+  const rows = [["HabitId","Actividad",...Array.from({length:dim},(_,i)=>i+1)]];
+  habits.forEach(h=>{
+    rows.push([ h.id, h.name, ...Array.from({length:dim},(_,i)=>data[h.id]?.[i+1]?.status ?? "") ]);
+  });
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  XLSX.utils.book_append_sheet(wb, ws, "Habitos");
+  XLSX.writeFile(wb, `habitos_${viewYear}_${pad2(viewMonth+1)}_${ID_USUARIO || "sinUsuario"}.xlsx`);
+});
+
+/* ================== RECARGAR TODO ================== */
+async function reloadAllForUserAndMonth(){
+  if(!ID_USUARIO){
+    setStatus("No hay usuario seleccionado.","⚠️");
+    return;
+  }
+  try{
+    disableMainUI(true);
+    updateSubtitle();
+    setStatus("Recargando datos…","⏳");
+
+    await loadHabits();
+    await loadTrackingMonth();
+    buildTable();
+    renderStats();
+
+    setStatus("Listo.","✅");
+  }catch(err){
+    console.error(err);
+    setStatus(`Error recargando: ${err.message}`,"❌");
+  }finally{
+    disableMainUI(false);
+  }
+}
+
+/* ================== NAVEGACIÓN ENTRE MESES ================== */
+async function goToMonth(delta){
+  if(pendingChanges.size > 0){
+    const ok = confirm("Tienes cambios sin guardar. Si cambias de mes, se perderán en pantalla. ¿Continuar?");
+    if(!ok) return;
+  }
+  pendingChanges.clear();
+  updateSaveButton();
+
+  viewMonth += delta;
+  if(viewMonth < 0){ viewMonth = 11; viewYear--; }
+  if(viewMonth > 11){ viewMonth = 0; viewYear++; }
+
+  await reloadAllForUserAndMonth();
+}
+prevMonthBtn.addEventListener("click", ()=>goToMonth(-1));
+nextMonthBtn.addEventListener("click", ()=>goToMonth(1));
+
+/* ================== CAMBIO DE USUARIO ================== */
+userSelect.addEventListener("change", async ()=>{
+  const newId = userSelect.value;
+  if(!newId){
+    userSelect.value = ID_USUARIO || "";
+    return;
+  }
+  if(newId === ID_USUARIO) return;
+
+  if(pendingChanges.size > 0){
+    const ok = confirm("Tienes cambios sin guardar. Si cambias de usuario, se perderán en pantalla. ¿Continuar?");
+    if(!ok){
+      userSelect.value = ID_USUARIO || "";
+      return;
+    }
+  }
+
+  ID_USUARIO = newId;
+  pendingChanges.clear();
+  updateSaveButton();
+
+  await reloadAllForUserAndMonth();
+});
+
+/* ================== RELOAD BTN ================== */
+reloadBtn.addEventListener("click", async ()=>{
+  if(pendingChanges.size > 0){
+    const ok = confirm("Tienes cambios sin guardar. Si recargas, se perderán en pantalla. ¿Continuar?");
+    if(!ok) return;
+  }
+  pendingChanges.clear();
+  updateSaveButton();
+  await reloadAllForUserAndMonth();
+});
+
+/* ================== MODAL USUARIO ================== */
+let modalMode = "create";
+let modalUserId = null;
+
+let modalHabits = [];
+let selectedHabitIndex = -1;
+
+function showModalError(msg){
+  userModalError.style.display = "block";
+  userModalError.textContent = msg;
+}
+function hideModalError(){
+  userModalError.style.display = "none";
+  userModalError.textContent = "";
+}
+function showModalSuccess(msg){
+  userModalSuccess.style.display = "block";
+  userModalSuccess.textContent = msg;
+}
+function hideModalSuccess(){
+  userModalSuccess.style.display = "none";
+  userModalSuccess.textContent = "";
+}
+function setHabitsSectionEnabled(enabled){
+  habitsBox.style.display = enabled ? "block" : "none";
+  habitsBoxDisabled.style.display = enabled ? "none" : "block";
+}
+
+/* ---- Habits: helpers UI ---- */
+function anyHabitDirty(){
+  return modalHabits.some(h => h._state === "dirty" || h._state === "err");
+}
+function updateHabitsToolbar(){
+  const hasSel = selectedHabitIndex >= 0 && selectedHabitIndex < modalHabits.length;
+  const sel = hasSel ? modalHabits[selectedHabitIndex] : null;
+
+  saveHabitBtn.disabled = !hasSel || !!(sel && sel._state === "saving") || !String(sel?.name||"").trim();
+  deleteHabitBtn.disabled = !hasSel || !sel?.habitId || sel._state === "saving";
+
+  habitsDirtyBadge.style.display = anyHabitDirty() ? "inline-block" : "none";
+}
+function setSelectedHabit(index){
+  selectedHabitIndex = index;
+  Array.from(habitsTbody.querySelectorAll("tr")).forEach((tr, i)=>{
+    tr.classList.toggle("selectedRow", i === selectedHabitIndex);
+    const chk = tr.querySelector('input[type="checkbox"]');
+    if(chk) chk.checked = (i === selectedHabitIndex);
+  });
+  updateHabitsToolbar();
+}
+function markRowState(index, state){
+  const h = modalHabits[index];
+  if(!h) return;
+  h._state = state;
+
+  const tr = habitsTbody.querySelector(`tr[data-index="${index}"]`);
+  if(tr){
+    const badge = tr.querySelector("[data-role='stateBadge']");
+    if(badge){
+      badge.className = "badge" + (state==="dirty" ? " dirty" : state==="saving" ? " saving" : state==="err" ? " err" : "");
+      badge.textContent = state;
+    }
+    const idBadge = tr.querySelector("[data-role='idBadge']");
+    if(idBadge){
+      idBadge.textContent = h.habitId ? "ID" : "Nuevo";
+    }
+  }
+  updateHabitsToolbar();
+}
+function rebuildIndicesAndPositions(){
+  modalHabits.forEach((h, i)=>{
+    const newPos = i + 1;
+    if(h.position !== newPos){
+      h.position = newPos;
+      if(h._state !== "saving") h._state = "dirty";
+    }
+  });
+}
+
+/* ---- Habits: load + render ---- */
+async function loadHabitsForModal(userId){
+  const res = await fetch(HABITS_ENDPOINT,{
+    method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({ idUsuario: userId })
+  });
+
+  if(!res.ok){
+    const txt = await res.text().catch(()=> "");
+    throw new Error(`Hábitos (modal) ${res.status}: ${txt}`);
+  }
+
+  const json = await res.json();
+  const list = (Array.isArray(json)? json : [])
+    .filter(x => x && x.id && x.name)
+    .sort((a,b)=>(a.position??999)-(b.position??999));
+
+  modalHabits = list.map((h, i)=>({
+    habitId: h.id,
+    name: h.name || "",
+    position: Number.isFinite(+h.position) ? +h.position : (i+1),
+    _state: "clean"
+  }));
+
+  selectedHabitIndex = -1;
+}
+
+function renderHabitsTbody(){
+  habitsTbody.innerHTML = "";
+
+  if(modalHabits.length === 0){
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td colspan="5" style="color:var(--muted);font-weight:900">No hay hábitos. Crea el primero con “+ Hábito”.</td>`;
+    habitsTbody.appendChild(tr);
+    updateHabitsToolbar();
+    return;
+  }
+
+  modalHabits.forEach((h, idx)=>{
+    const tr = document.createElement("tr");
+    tr.dataset.index = String(idx);
+    tr.draggable = true;
+
+    tr.innerHTML = `
+      <td class="colSelect" style="text-align:center">
+        <input class="circleCheck" type="checkbox" data-role="selectChk" />
+      </td>
+      <td class="colHandle" style="text-align:center">
+        <span class="handle" title="Arrastrar para reordenar" data-role="dragHandle">↕</span>
+      </td>
+      <td>
+        <input type="text" data-role="nameInput" value="${escapeHtml(h.name)}" placeholder="Ej: Estudiar" />
+      </td>
+      <td class="colPos" style="text-align:center">
+        <span data-role="posCell">${h.position}</span>
+      </td>
+      <td style="text-align:right">
+        <span class="badge" data-role="idBadge">${h.habitId ? "ID" : "Nuevo"}</span>
+        <span class="badge ${h._state==="dirty"?"dirty":h._state==="saving"?"saving":h._state==="err"?"err":""}" data-role="stateBadge">${h._state}</span>
+      </td>
+    `;
+
+    tr.addEventListener("dragstart", (e)=>{
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", String(idx));
+    });
+
+    tr.addEventListener("dragover", (e)=>{
+      e.preventDefault();
+      tr.classList.add("dragOver");
+      e.dataTransfer.dropEffect = "move";
+    });
+
+    tr.addEventListener("dragleave", ()=>{
+      tr.classList.remove("dragOver");
+    });
+
+    tr.addEventListener("drop", (e)=>{
+      e.preventDefault();
+      tr.classList.remove("dragOver");
+      const from = parseInt(e.dataTransfer.getData("text/plain"), 10);
+      const to = idx;
+      if(Number.isNaN(from) || from === to) return;
+
+      const item = modalHabits.splice(from, 1)[0];
+      modalHabits.splice(to, 0, item);
+
+      rebuildIndicesAndPositions();
+      renderHabitsTbody();
+
+      const keepId = item?.habitId ?? null;
+      if(keepId){
+        const newIndex = modalHabits.findIndex(x => x.habitId === keepId);
+        if(newIndex >= 0) setSelectedHabit(newIndex);
+      }else{
+        setSelectedHabit(to);
+      }
+    });
+
+    habitsTbody.appendChild(tr);
+  });
+
+  if(selectedHabitIndex >= 0 && selectedHabitIndex < modalHabits.length){
+    setSelectedHabit(selectedHabitIndex);
+  }else{
+    updateHabitsToolbar();
+  }
+}
+
+/* Delegación de eventos para inputs/checkbox */
+habitsTbody.addEventListener("change", (e)=>{
+  const tr = e.target.closest("tr");
+  if(!tr) return;
+  const idx = parseInt(tr.dataset.index, 10);
+  if(Number.isNaN(idx)) return;
+
+  if(e.target.matches('[data-role="selectChk"]')){
+    setSelectedHabit(idx);
+  }
+});
+
+habitsTbody.addEventListener("input", (e)=>{
+  const tr = e.target.closest("tr");
+  if(!tr) return;
+  const idx = parseInt(tr.dataset.index, 10);
+  if(Number.isNaN(idx)) return;
+
+  if(e.target.matches('[data-role="nameInput"]')){
+    modalHabits[idx].name = e.target.value;
+    if(modalHabits[idx]._state !== "saving") markRowState(idx, "dirty");
+    updateHabitsToolbar();
+  }
+});
+
+/* ================== HABITS CRUD (TOP BUTTONS) ================== */
+addHabitBtn.addEventListener("click", ()=>{
+  hideModalError(); hideModalSuccess();
+  if(!modalUserId){
+    showModalError("Primero crea el usuario para poder agregar hábitos.");
+    return;
+  }
+
+  modalHabits.unshift({
+    habitId: null,
+    name: "",
+    position: 1,
+    _state: "dirty"
+  });
+
+  rebuildIndicesAndPositions();
+  renderHabitsTbody();
+  setSelectedHabit(0);
+
+  const input = habitsTbody.querySelector('tr[data-index="0"] [data-role="nameInput"]');
+  if(input) input.focus();
+});
+
+deleteHabitBtn.addEventListener("click", async ()=>{
+  hideModalError(); hideModalSuccess();
+  if(selectedHabitIndex < 0 || selectedHabitIndex >= modalHabits.length) return;
+
+  const h = modalHabits[selectedHabitIndex];
+  if(!h?.habitId) return;
+
+  const ok = confirm(`¿Eliminar el hábito "${h.name}"?`);
+  if(!ok) return;
+
+  markRowState(selectedHabitIndex, "saving");
+  try{
+    const payload = {
+      habitId: h.habitId,
+      idUsuario: modalUserId,
+      name: h.name || "",
+      position: h.position ?? 0,
+      isDeleted: true
+    };
+
+    await upsertHabit(payload);
+    showModalSuccess("Hábito eliminado ✅");
+
+    pendingChanges.clear();
+    updateSaveButton();
+    await reloadAllForUserAndMonth();
+
+    await loadHabitsForModal(modalUserId);
+    renderHabitsTbody();
+    selectedHabitIndex = -1;
+    updateHabitsToolbar();
+
+  }catch(err){
+    console.error(err);
+    markRowState(selectedHabitIndex, "err");
+    showModalError(err.message || "Error eliminando hábito");
+  }
+});
+
+saveHabitBtn.addEventListener("click", async ()=>{
+  hideModalError(); hideModalSuccess();
+  if(!modalUserId){
+    showModalError("No hay usuario en contexto.");
+    return;
+  }
+
+  if(selectedHabitIndex < 0 || selectedHabitIndex >= modalHabits.length){
+    showModalError("Selecciona un hábito.");
+    return;
+  }
+  const selected = modalHabits[selectedHabitIndex];
+  if(!String(selected.name||"").trim()){
+    showModalError("El nombre del hábito es obligatorio.");
+    const input = habitsTbody.querySelector(`tr[data-index="${selectedHabitIndex}"] [data-role="nameInput"]`);
+    if(input) input.focus();
+    return;
+  }
+
+  const dirtyIdx = modalHabits
+    .map((h,i)=>({h,i}))
+    .filter(x => x.h._state === "dirty" || (x.h.habitId === null && String(x.h.name||"").trim()));
+
+  if(dirtyIdx.length === 0){
+    showModalSuccess("No hay cambios para guardar ✅");
+    return;
+  }
+
+  dirtyIdx.forEach(x => markRowState(x.i, "saving"));
+
+  let ok = 0, fail = 0;
+
+  const tasks = dirtyIdx.map(({h,i}) => async ()=>{
+    const payload = {
+      habitId: h.habitId ?? null,
+      idUsuario: modalUserId,
+      name: String(h.name||"").trim(),
+      position: Number.isFinite(+h.position) ? parseInt(h.position,10) : (i+1)
+    };
+
+    try{
+      const resp = await upsertHabit(payload);
+      h.habitId = resp.habitId;
+      markRowState(i, "clean");
+      ok++;
+      return true;
+    }catch(e){
+      console.error(e);
+      markRowState(i, "err");
+      fail++;
+      return false;
+    }
+  });
+
+  await runWithConcurrency(tasks, MAX_PARALLEL_HABITS);
+
+  if(fail === 0){
+    showModalSuccess(`Hábitos guardados ✅ (${ok})`);
+  }else{
+    showModalError(`Guardado parcial: OK ${ok} · Fallidos ${fail}`);
+  }
+
+  pendingChanges.clear();
+  updateSaveButton();
+  await reloadAllForUserAndMonth();
+
+  await loadHabitsForModal(modalUserId);
+  renderHabitsTbody();
+
+  if(selected?.habitId){
+    const idx = modalHabits.findIndex(x => x.habitId === selected.habitId);
+    if(idx >= 0) setSelectedHabit(idx);
+  }else{
+    selectedHabitIndex = -1;
+    updateHabitsToolbar();
+  }
+});
+
+/* ================== MODAL OPEN/CLOSE ================== */
+function openUserModalCreate(){
+  modalMode = "create";
+  modalUserId = null;
+  userModalTitle.textContent = "Crear usuario";
+  userNameInput.value = "";
+  userEmailInput.value = "";
+  hideModalError(); hideModalSuccess();
+  userModalSaveBtn.textContent = "Crear usuario";
+  userModalBackdrop.style.display = "flex";
+  userNameInput.focus();
+
+  modalHabits = [];
+  selectedHabitIndex = -1;
+  setHabitsSectionEnabled(false);
+  renderHabitsTbody();
+}
+
+async function openUserModalEdit(){
+  if(!ID_USUARIO) return;
+  const u = users.find(x => x.idUsuario === ID_USUARIO);
+  if(!u) return;
+
+  modalMode = "edit";
+  modalUserId = u.idUsuario;
+  userModalTitle.textContent = "Editar usuario";
+  userNameInput.value = u.name || "";
+  userEmailInput.value = u.email || "";
+  hideModalError(); hideModalSuccess();
+  userModalSaveBtn.textContent = "Guardar usuario";
+  userModalBackdrop.style.display = "flex";
+  userNameInput.focus();
+
+  setHabitsSectionEnabled(true);
+  try{
+    await loadHabitsForModal(modalUserId);
+    renderHabitsTbody();
+    selectedHabitIndex = -1;
+    updateHabitsToolbar();
+  }catch(err){
+    console.error(err);
+    showModalError(`No pude cargar hábitos: ${err.message}`);
+    modalHabits = [];
+    renderHabitsTbody();
+  }
+}
+
+function closeUserModal(){
+  userModalBackdrop.style.display = "none";
+}
+
+createUserBtn.addEventListener("click", openUserModalCreate);
+editUserBtn.addEventListener("click", openUserModalEdit);
+closeUserModalBtn.addEventListener("click", closeUserModal);
+userModalCancelBtn.addEventListener("click", closeUserModal);
+userModalBackdrop.addEventListener("click", (e)=>{ if(e.target === userModalBackdrop) closeUserModal(); });
+
+userModalSaveBtn.addEventListener("click", async ()=>{
+  hideModalError(); hideModalSuccess();
+
+  const name = userNameInput.value.trim();
+  const email = userEmailInput.value.trim();
+
+  if(!name){
+    showModalError("El nombre es obligatorio.");
+    userNameInput.focus();
+    return;
+  }
+  if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
+    showModalError("El email no parece válido.");
+    userEmailInput.focus();
+    return;
+  }
+
+  const payload = {
+    idUsuario: (modalMode === "create" ? null : modalUserId),
+    name,
+    email: email || ""
+  };
+
+  userModalSaveBtn.disabled = true;
+  userModalCancelBtn.disabled = true;
+
+  try{
+    const resp = await upsertUser(payload);
+    showModalSuccess(resp.action === "Created" ? "Usuario creado ✅" : "Usuario actualizado ✅");
+
+    ID_USUARIO = resp.idUsuario;
+    modalMode = "edit";
+    modalUserId = resp.idUsuario;
+
+    await loadUsers();
+    userSelect.value = ID_USUARIO;
+    editUserBtn.disabled = !ID_USUARIO;
+
+    setHabitsSectionEnabled(true);
+    await loadHabitsForModal(modalUserId);
+    renderHabitsTbody();
+    selectedHabitIndex = -1;
+    updateHabitsToolbar();
+
+    pendingChanges.clear();
+    updateSaveButton();
+    await reloadAllForUserAndMonth();
+
+    userModalTitle.textContent = "Editar usuario";
+    userModalSaveBtn.textContent = "Guardar usuario";
+
+  }catch(err){
+    console.error(err);
+    showModalError(err.message || "Error guardando usuario");
+  }finally{
+    userModalSaveBtn.disabled = false;
+    userModalCancelBtn.disabled = false;
+  }
+});
+
+/* ================== INIT ================== */
+(async()=>{
+  try{
+    setStatus("Inicializando…","⏳");
+    updateSubtitle();
+    await loadUsers();
+    await reloadAllForUserAndMonth();
+    setStatus("Listo. Selecciona usuario, marca celdas y presiona Guardar.","✅");
+  }catch(err){
+    console.error(err);
+    setStatus(`Error inicial: ${err.message}`,"❌");
+  }
+})();
+
+document.getElementById("saveBtn").addEventListener("click", saveAllChanges);
+</script>
+</body>
+</html>
